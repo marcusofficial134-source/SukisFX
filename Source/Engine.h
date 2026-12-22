@@ -30,6 +30,42 @@ struct Delay {
     }
 };
 
+inline double slice(const Region& r, double bpm) {
+    return std::max(0.01, 240.0 / (bpm * std::round(r.p[StDiv]) * r.p[StRate]));
+}
+inline float smoothEdge(double t, double len) {
+    return (float) std::clamp(std::min(t, len - t) / std::min(0.005, len * 0.5), 0.0, 1.0);
+}
+
+// The sound a build-up adds at time t of the region. Also used to draw the preview.
+inline float buildUp(const Sample& s, const Region& r, int c, double t, double bpm) {
+    const double len = r.end - r.start, u = t / len;
+    float out = 0;
+    if (r.has(Stutter)) {
+        // Repeats the start of the word, twice as fast in the third quarter and 4x in the last.
+        const double stage = u < 0.5 ? 0.0 : u < 0.75 ? 0.5 : 0.75;
+        const double sl = slice(r, bpm) / (stage == 0.0 ? 1 : stage == 0.5 ? 2 : 4);
+        const double in = std::fmod(t - stage * len, sl), open = sl * r.p[StGate];
+        if (in < open) out += s.read(c, r.end + in) * smoothEdge(in, open) * (float) (0.25 + 0.75 * u) * r.p[StMix];
+    }
+    if (r.has(Reverse))
+        out += s.read(c, r.end + len - t) * (float) (u * u) * r.p[RvMix];
+    if (r.has(Swell)) {
+        // Reverse reverb: a sparse, decaying "look ahead" at the first half second of the word.
+        constexpr double source = 0.5, span = 2.0; constexpr int taps = 300;
+        float sum = 0;
+        for (int j = 0; j < taps; ++j) {
+            const unsigned h = (unsigned) (j * 2 + c + 1) * 2654435761u;
+            const double d = (j + (h >> 8 & 1023u) / 1024.0) * span / taps;
+            const double q = t + d - len;                    // position relative to the word start
+            if (q < 0 || q >= source) continue;
+            sum += s.read(c, r.end + q) * (float) std::exp(-d / r.p[SwSize]) * smoothEdge(q, source) * ((h >> 31) ? 1.f : -1.f);
+        }
+        out += sum * 0.18f * r.p[SwMix];
+    }
+    return out * smoothEdge(t, len);
+}
+
 class FXProcessor {
 public:
     static constexpr double pi = 3.14159265358979323846;
@@ -51,11 +87,13 @@ public:
         if (r != nullptr) {
             const double t = pos - r->start, len = r->end - r->start;
             w = edge(t, len);
-            timeFx(s, *r, t, len, bpm, v);
+            if (r->builds())        // background stays, the build-up is layered on top
+                for (int c = 0; c < 2; ++c) v[c] += r->mute ? 0.f : buildUp(s, *r, c, t, bpm) * r->p[Volume];
+            else timeFx(s, *r, t, len, bpm, v);
         }
         voiceFx(r, v);
 
-        const float gate = r ? (r->mute || (solo && ! r->solo) ? 0.f : r->p[Volume]) : (solo ? 0.f : 1.f);
+        const float gate = r ? (solo && ! r->solo ? 0.f : r->builds() ? 1.f : r->mute ? 0.f : r->p[Volume]) : (solo ? 0.f : 1.f);
         const float outside = solo ? 0.f : 1.f;
         for (int c = 0; c < 2; ++c)
             out[c] = dry[c] * (1 - w) * outside + v[c] * w * gate;
@@ -87,26 +125,17 @@ private:
             const double curve = r.p[TpSpinUp] > 0.5f ? (1 - k) * u + k * u * u * 0.5 : u - k * u * u * 0.5;
             x = std::min(len, len * curve * r.p[TpSpeed]);
         }
-        // Build-up: the region plays the start of what comes AFTER it, rising into the vocal.
-        const bool build = (r.has(Stutter) && r.p[StPre] > 0.5f) || (r.has(Reverse) && r.p[RvPre] > 0.5f);
-        const float rise = build ? 0.3f + 0.7f * (float) (t / len) : 1.f;
-        double in = x, slice = len; float sg = 1;
+        double st = x; float sg = 1;
         if (r.has(Stutter)) {
-            slice = std::max(0.01, 240.0 / (bpm * std::round(r.p[StDiv]) * r.p[StRate]));
-            in = std::fmod(x, slice);
-            const double open = slice * r.p[StGate];
-            sg = in < open ? edge(in, open) : 0.f;
+            const double sl = slice(r, bpm), in = std::fmod(x, sl), open = sl * r.p[StGate];
+            st = in; sg = in < open ? edge(in, open) : 0.f;
         }
         const float sm = r.has(Stutter) ? r.p[StMix] : 0.f, rm = r.has(Reverse) ? r.p[RvMix] : 0.f;
-        const double from = build ? r.end : r.start;
         for (int c = 0; c < 2; ++c) {
-            const float plain = s.read(c, r.start + x) * (1 - sm) + s.read(c, from + in) * sg * rise * sm;
+            const float plain = s.read(c, r.start + x) * (1 - sm) + s.read(c, r.start + st) * sg * sm;
             float back = 0;
-            if (rm > 0) {
-                const double at = build ? r.end + (r.has(Stutter) ? slice : len) - in
-                                        : r.end - in - 1.0 / s.rate;
-                back = s.read(c, at) * (r.has(Stutter) ? sg : 1.f) * rise;
-            }
+            if (rm > 0)
+                back = s.read(c, r.end - (r.has(Stutter) ? st : x) - 1.0 / s.rate) * (r.has(Stutter) ? sg : 1.f);
             v[c] = (plain * (1 - rm) + back * rm) * gain;
         }
     }

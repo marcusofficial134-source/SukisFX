@@ -3,11 +3,11 @@
 #include <array>
 
 namespace suki {
-enum Fx { Stutter, Reverse, Tape, Throw, Demon, Doubler, NumFx };
+enum Fx { Stutter, Reverse, Tape, Throw, Demon, Doubler, Swell, NumFx };
 
 enum Param { StDiv, StRate, StGate, StMix, RvMix, TpSpeed, TpAmount, TpSpinUp,
              ThDiv, ThFeedback, ThTone, ThMix, DmAmount, DmDrive,
-             DbWidth, DbDelay, DbDetune, Volume, StPre, RvPre, NumParams };
+             DbWidth, DbDelay, DbDetune, Volume, StPre, RvPre, SwMix, SwSize, NumParams };
 
 struct ParamInfo { const char* name; int fx; float min, max, def; };
 inline constexpr ParamInfo info[NumParams] = {
@@ -18,7 +18,8 @@ inline constexpr ParamInfo info[NumParams] = {
     {"Intensity",Demon,0,1,0.6f}, {"Saturation",Demon,0,1,0.4f},
     {"Width",Doubler,0,1,0.8f}, {"Delay ms",Doubler,5,35,16}, {"Detune cents",Doubler,0,30,10},
     {"Region volume",-1,0,2,1},
-    {"Build-up (0/1)",Stutter,0,1,1}, {"Build-up (0/1)",Reverse,0,1,1}};
+    {"Build-up (0/1)",Stutter,0,1,1}, {"Build-up (0/1)",Reverse,0,1,1},
+    {"Mix",Swell,0,1,0.8f}, {"Tail (seconds)",Swell,0.15f,1.5f,0.6f}};
 
 struct Region {
     double start = 0, end = 0;          // seconds in the sample
@@ -27,6 +28,8 @@ struct Region {
     std::array<float, NumParams> p {};
     Region() { for (int i = 0; i < NumParams; ++i) p[(size_t) i] = info[i].def; }
     bool has(int f) const { return (fx >> f) & 1u; }
+    // A build-up is ADDED before a word and takes its sound from what follows the region.
+    bool builds() const { return has(Swell) || (has(Stutter) && p[StPre] > 0.5f) || (has(Reverse) && p[RvPre] > 0.5f); }
 };
 
 // Fixed capacity and trivially copyable, so the audio thread can copy it without allocating.

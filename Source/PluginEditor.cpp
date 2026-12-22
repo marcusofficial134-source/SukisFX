@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
 using namespace suki;
 
-static constexpr int amountParam[NumFx] { StMix, RvMix, TpAmount, ThMix, DmAmount, DbWidth };
+static constexpr int amountParam[NumFx] { StMix, RvMix, TpAmount, ThMix, DmAmount, DbWidth, SwMix };
 
 SukiEditor::SukiEditor(SukiProcessor& p) : AudioProcessorEditor(p), proc(p), wave(p) {
     look.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff24242d));

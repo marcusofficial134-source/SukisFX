@@ -3,10 +3,10 @@
 
 namespace suki {
 inline juce::Colour fxColour(int f) {
-    const juce::uint32 c[] { 0xff9b5cff, 0xff2f8bff, 0xffe05cc8, 0xff5c6cff, 0xffc84bff, 0xff3ee6ff };
+    const juce::uint32 c[] { 0xff9b5cff, 0xff2f8bff, 0xffe05cc8, 0xff5c6cff, 0xffc84bff, 0xff3ee6ff, 0xffffb347 };
     return juce::Colour(c[f]);
 }
-inline const char* const fxNames[] { "STUTTER", "REVERSE", "TAPE", "THROW", "DEMON", "DOUBLER" };
+inline const char* const fxNames[] { "STUTTER", "REVERSE", "TAPE", "THROW", "DEMON", "DOUBLER", "REV VERB" };
 }
 
 // Paint the current effect by dragging on empty space. Drag a region to move it, its edges to resize.
@@ -46,11 +46,42 @@ public:
                 if (r.has(f)) { g.setColour(suki::fxColour(f)); g.fillRoundedRectangle(area.getX(), bottom + 4 + (float) f * 6, area.getWidth(), 4, 2); }
         }
         const float mid = (18 + bottom) * 0.5f, half = (bottom - 18) * 0.45f;
-        g.setColour(juce::Colour(0xffd6d0ea));
-        for (int x = 0; x < getWidth(); x += 3) {
-            const float v = half * peak(*s, toTime((float) x), toTime((float) x + 3));
-            g.fillRoundedRectangle((float) x, mid - v, 2.0f, 2 * v + 1, 1.0f);
+        const double px = visible / getWidth();
+        juce::Path shape; std::vector<float> peaks;
+        for (int x = 0; x <= getWidth(); x += 2) peaks.push_back(half * peak(*s, toTime((float) x), toTime((float) x + 2)) + 0.5f);
+        shape.startNewSubPath(0, mid);
+        for (size_t i = 0; i < peaks.size(); ++i) shape.lineTo((float) i * 2, mid - peaks[i]);
+        for (size_t i = peaks.size(); i-- > 0;) shape.lineTo((float) i * 2, mid + peaks[i]);
+        shape.closeSubPath();
+        g.setColour(juce::Colour(0xffb9b0dc)); g.fillPath(shape);
+
+        for (int i = 0; i < m.count; ++i) {
+            const auto& r = m.r[(size_t) i];
+            if (! r.builds()) continue;
+            const int f = r.has(suki::Swell) ? suki::Swell : r.has(suki::Stutter) ? suki::Stutter : suki::Reverse;
+            const auto colour = suki::fxColour(f);
+            // what will be added, computed with the same code as the audio
+            g.setColour(colour.brighter(0.4f).withAlpha(0.85f));
+            for (float x = juce::jmax(0.0f, toX(r.start)); x < juce::jmin((float) getWidth(), toX(r.end)); x += 3) {
+                float a = 0;
+                for (int k = 0; k < 6; ++k) {
+                    const double t = toTime(x) + px * 3 * k / 6 - r.start;
+                    if (t >= 0 && t < r.end - r.start) a = juce::jmax(a, std::abs(suki::buildUp(*s, r, 0, t, proc.bpm.load())));
+                }
+                const float h = half * juce::jmin(1.0f, a);
+                g.fillRoundedRectangle(x, mid - h, 2.0f, 2 * h + 1, 1.0f);
+            }
+            // where the sound is taken from, with an arrow back into the build-up
+            const double source = f == suki::Swell ? 0.5 : f == suki::Stutter ? suki::slice(r, proc.bpm.load()) : r.end - r.start;
+            const auto box = juce::Rectangle<float>(toX(r.end), mid - half, toX(r.end + source) - toX(r.end), 2 * half);
+            g.setColour(colour.withAlpha(0.16f)); g.fillRect(box);
+            g.setColour(colour); g.drawRect(box, 1.0f);
+            g.drawText("SURSA", (int) box.getX() + 3, (int) box.getBottom() - 16, 60, 14, juce::Justification::left);
+            g.drawArrow({ box.getCentreX(), mid - half + 8, (toX(r.start) + toX(r.end)) * 0.5f, mid - half + 8 }, 2.0f, 9.0f, 9.0f);
         }
+        g.setColour(juce::Colours::white.withAlpha(0.6f));
+        g.drawText("Click pe inceputul cuvantului = build-up inaintea lui. Trage = alegi lungimea.",
+                   getLocalBounds().withTop(20).withHeight(16).reduced(8, 0), juce::Justification::right);
         const float top = (float) getHeight() - 30;
         g.setColour(juce::Colour(0xff6d6882));
         for (int x = 0; x < getWidth(); x += 2) {
@@ -108,6 +139,19 @@ public:
         }
         repaint();
     }
+    // A single click with a build-up effect places one beat of build-up that ends at the click.
+    void mouseUp(const juce::MouseEvent& e) override {
+        const auto s = proc.getSample();
+        const bool buildBrush = brush == suki::Stutter || brush == suki::Reverse || brush == suki::Swell;
+        if (s == nullptr || mode != Draw || selected >= 0 || ! buildBrush || e.getDistanceFromDragStart() >= 4) return;
+        auto m = proc.getRegions();
+        suki::Region r; r.fx = 1u << brush;
+        r.end = juce::jlimit(0.0, s->length(), toTime(e.position.x));
+        double lo, hi; m.bounds(r.end - 0.001, -1, s->length(), lo, hi);
+        r.start = juce::jmax(lo, r.end - 60.0 / proc.bpm.load());
+        selected = m.add(r, s->length());
+        if (selected >= 0) { commit(m); if (onSelect) onSelect(); repaint(); }
+    }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const auto s = proc.getSample(); if (s == nullptr) return;
         if (e.mods.isShiftDown() || std::abs(w.deltaX) > std::abs(w.deltaY))
@@ -122,7 +166,7 @@ public:
 
 private:
     enum Mode { None, Draw, Move, Left, Right, Erase, Scroll };
-    int waveBottom() const { return getHeight() - 74; }
+    int waveBottom() const { return getHeight() - 82; }
     static float peak(const suki::Sample& s, double t0, double t1) {
         const auto n = (double) s.ch[0].size();
         const auto a = (size_t) juce::jlimit(0.0, n - 1, t0 * s.rate), b = (size_t) juce::jlimit(0.0, n, t1 * s.rate);
