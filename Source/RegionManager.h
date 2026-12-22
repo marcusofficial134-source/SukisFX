@@ -7,7 +7,7 @@ enum Fx { Stutter, Reverse, Tape, Throw, Demon, Doubler, NumFx };
 
 enum Param { StDiv, StRate, StGate, StMix, RvMix, TpSpeed, TpAmount, TpSpinUp,
              ThDiv, ThFeedback, ThTone, ThMix, DmAmount, DmDrive,
-             DbWidth, DbDelay, DbDetune, Volume, NumParams };
+             DbWidth, DbDelay, DbDetune, Volume, StPre, RvPre, NumParams };
 
 struct ParamInfo { const char* name; int fx; float min, max, def; };
 inline constexpr ParamInfo info[NumParams] = {
@@ -17,7 +17,8 @@ inline constexpr ParamInfo info[NumParams] = {
     {"Division (1/n)",Throw,2,16,8}, {"Feedback",Throw,0,0.9f,0.45f}, {"Filter",Throw,0.05f,1,0.5f}, {"Mix",Throw,0,1,0.4f},
     {"Intensity",Demon,0,1,0.6f}, {"Saturation",Demon,0,1,0.4f},
     {"Width",Doubler,0,1,0.8f}, {"Delay ms",Doubler,5,35,16}, {"Detune cents",Doubler,0,30,10},
-    {"Region volume",-1,0,2,1}};
+    {"Region volume",-1,0,2,1},
+    {"Build-up (0/1)",Stutter,0,1,1}, {"Build-up (0/1)",Reverse,0,1,1}};
 
 struct Region {
     double start = 0, end = 0;          // seconds in the sample

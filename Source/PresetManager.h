@@ -18,7 +18,8 @@ struct PresetManager {
             { b(Stutter), b(Stutter) | b(Throw), b(Stutter), b(Stutter) | b(Doubler) },
             { b(Tape), b(Tape) | b(Throw), b(Doubler), b(Tape) | b(Doubler) },
             { b(Stutter), b(Doubler), b(Stutter) | b(Demon), b(Throw) } };
-        if (m.count == 0)
+        const bool made = m.count == 0;
+        if (made)
             for (int i = 0; i < 4; ++i) { Region r; r.start = length * i / 4; r.end = length * (i + 1) / 4; m.add(r, length); }
         for (int i = 0; i < m.count; ++i) {
             Region fresh; auto& r = m.r[(size_t) i];
@@ -26,6 +27,7 @@ struct PresetManager {
             if (preset == 2) fresh.p[StDiv] = i % 2 ? 32.f : 16.f;
             if (preset == 6) { fresh.p[StDiv] = 16; fresh.p[StRate] = 2; }
             if (preset == 5) fresh.p[TpAmount] = 0.6f;
+            if (made) fresh.p[StPre] = fresh.p[RvPre] = 0; // full-length regions stay on their own audio
             r = fresh;
         }
     }

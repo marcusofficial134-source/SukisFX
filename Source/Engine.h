@@ -87,19 +87,25 @@ private:
             const double curve = r.p[TpSpinUp] > 0.5f ? (1 - k) * u + k * u * u * 0.5 : u - k * u * u * 0.5;
             x = std::min(len, len * curve * r.p[TpSpeed]);
         }
-        double st = x; float sg = 1;
+        // Build-up: the region plays the start of what comes AFTER it, rising into the vocal.
+        const bool build = (r.has(Stutter) && r.p[StPre] > 0.5f) || (r.has(Reverse) && r.p[RvPre] > 0.5f);
+        const float rise = build ? 0.3f + 0.7f * (float) (t / len) : 1.f;
+        double in = x, slice = len; float sg = 1;
         if (r.has(Stutter)) {
-            const double slice = std::max(0.01, 240.0 / (bpm * std::round(r.p[StDiv]) * r.p[StRate]));
-            const double in = std::fmod(x, slice), open = slice * r.p[StGate];
-            st = in; sg = in < open ? edge(in, open) : 0.f;
+            slice = std::max(0.01, 240.0 / (bpm * std::round(r.p[StDiv]) * r.p[StRate]));
+            in = std::fmod(x, slice);
+            const double open = slice * r.p[StGate];
+            sg = in < open ? edge(in, open) : 0.f;
         }
         const float sm = r.has(Stutter) ? r.p[StMix] : 0.f, rm = r.has(Reverse) ? r.p[RvMix] : 0.f;
+        const double from = build ? r.end : r.start;
         for (int c = 0; c < 2; ++c) {
-            const float plain = s.read(c, r.start + x) * (1 - sm) + s.read(c, r.start + st) * sg * sm;
+            const float plain = s.read(c, r.start + x) * (1 - sm) + s.read(c, from + in) * sg * rise * sm;
             float back = 0;
             if (rm > 0) {
-                const double y = r.has(Stutter) ? st : x;
-                back = s.read(c, r.end - y - 1.0 / s.rate) * (r.has(Stutter) ? sg : 1.f);
+                const double at = build ? r.end + (r.has(Stutter) ? slice : len) - in
+                                        : r.end - in - 1.0 / s.rate;
+                back = s.read(c, at) * (r.has(Stutter) ? sg : 1.f) * rise;
             }
             v[c] = (plain * (1 - rm) + back * rm) * gain;
         }

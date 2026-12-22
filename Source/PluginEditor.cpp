@@ -63,7 +63,7 @@ SukiEditor::SukiEditor(SukiProcessor& p) : AudioProcessorEditor(p), proc(p), wav
     }
     for (int i = 0; i < NumParams; ++i) {
         auto& s = sliders[i];
-        s.setRange(info[i].min, info[i].max, (i == StDiv || i == ThDiv || i == TpSpinUp) ? 1.0 : 0.01);
+        s.setRange(info[i].min, info[i].max, (i == StDiv || i == ThDiv || i == TpSpinUp || i == StPre || i == RvPre) ? 1.0 : 0.01);
         s.setSliderStyle(juce::Slider::LinearHorizontal);
         s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 18);
         s.onValueChange = [this, i] { edit([this, i](Region& r) { r.p[(size_t) i] = (float) sliders[i].getValue(); }, false); };
