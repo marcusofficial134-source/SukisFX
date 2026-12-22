@@ -15,7 +15,7 @@ int main() {
         return o;
     };
     const auto dry = render({});
-    const char* names[] { "stutter", "reverse", "tape", "throw", "demon", "doubler" };
+    const char* names[] { "stutter", "reverse", "tape", "throw", "demon", "doubler", "swell" };
     for (int e = 0; e < NumFx; ++e) {
         RegionManager m; Region r; r.start = 0.5; r.end = 1.5; r.fx = 1u << e; m.add(r, 2.0);
         const auto o = render(m);
